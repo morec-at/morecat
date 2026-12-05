@@ -3,9 +3,9 @@
 ## 開発環境
 
 * リポジトリのルートで `nix develop path:.` を実行し、Node.js と pnpm のバージョンをそろえる。
-* 依存関係のインストールには `pnpm install --frozen-lockfile` を使う。依存関係を変更した場合は `pnpm-lock.yaml` も更新する。
-* 通常のローカル開発は `pnpm run dev`、Cloudflare Workers のランタイムでの確認は `pnpm run dev:workers` を使う。
-* 公開サイトの変更は `pnpm run build` で検証する。環境の詳細は [README.md](README.md) を参照する。
+* 読者サイトの依存関係は `apps/reader/` で `pnpm install --frozen-lockfile` を使ってインストールする。依存関係を変更した場合は、同じディレクトリの `pnpm-lock.yaml` も更新する。
+* `apps/reader/` で、通常のローカル開発には `pnpm run dev`、Cloudflare Workers のランタイムでの確認には `pnpm run dev:workers` を使う。
+* 公開サイトの変更は `apps/reader/` で `pnpm run build` を実行して検証する。環境の詳細は [README.md](README.md) を参照する。
 
 ## 仕様と設計判断
 
@@ -15,6 +15,6 @@
 
 ## 本番デプロイ
 
-* 公開サイトは Cloudflare Workers の本番環境に段階的にデプロイする。デプロイが依頼されたときは、認証済みの状態で `pnpm run deploy` を実行する。
+* 公開サイトは Cloudflare Workers の本番環境に段階的にデプロイする。デプロイが依頼されたときは、認証済みの状態で `apps/reader/` から `pnpm run deploy` を実行する。
 * デプロイ後は本番の HTTPS URL で、HTTP ステータスと変更の完了条件に該当する表示や操作を確認する。
 * 認証情報、ローカルの IDE 設定、ビルド生成物はコミット対象から外す。
