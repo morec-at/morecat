@@ -12,7 +12,12 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in {
           default = pkgs.mkShellNoCC {
-            packages = [ pkgs.nodejs_24 pkgs.pnpm ];
+            packages = [
+              pkgs.nodejs_24
+              pkgs.pnpm
+              pkgs.jdk25
+              (pkgs.sbt.override { jre = pkgs.jdk25; })
+            ];
           };
         });
     };
