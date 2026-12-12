@@ -17,8 +17,8 @@ import zio.test.*
 object SessionRouteSuite extends ZIOSpecDefault:
   private val issuer = "https://example.auth0.com/"
   private val audience = "https://api.morecat.example"
-  private val operator = "auth0|operator"
-  private val keyId = "test-operator-key"
+  private val author = "auth0|author"
+  private val keyId = "test-author-key"
   private val jwksPath = "/.well-known/jwks.json"
   private lazy val keyPair =
     val generator = KeyPairGenerator.getInstance("RSA")
@@ -35,7 +35,7 @@ object SessionRouteSuite extends ZIOSpecDefault:
           assertTrue(response.status == Status.Unauthorized)
         }
       },
-      test("with the operator's signed access token returns HTTP 200") {
+      test("with the author's signed access token returns HTTP 200") {
         requestWithToken(Some(Instant.now().plusSeconds(300))).map { response =>
           assertTrue(response.status == Status.Ok)
         }
@@ -50,7 +50,7 @@ object SessionRouteSuite extends ZIOSpecDefault:
         for
           server <- localJwks(requests)
           url = URI.create(s"http://127.0.0.1:${server.getAddress.getPort}$jwksPath").toURL
-          verifier = OperatorTokenVerifier.fromJwks(url, issuer, audience, operator)
+          verifier = AuthorTokenVerifier.fromJwks(url, issuer, audience, author)
           routes = Main.routesWithTokenVerification(verifier.verify)
           token <- signedToken(Some(Instant.now().plusSeconds(300)))
           response <- routes.run(
@@ -66,7 +66,7 @@ object SessionRouteSuite extends ZIOSpecDefault:
           server <- localJwks(requests)
           _ <- TestSystem.putEnv("AUTH0_ISSUER", issuer)
           _ <- TestSystem.putEnv("AUTH0_AUDIENCE", audience)
-          _ <- TestSystem.putEnv("AUTH0_OPERATOR_SUB", operator)
+          _ <- TestSystem.putEnv("AUTH0_AUTHOR_SUB", author)
           _ <- TestSystem.putEnv(
             "AUTH0_JWKS_URL",
             s"http://127.0.0.1:${server.getAddress.getPort}$jwksPath"
@@ -83,7 +83,7 @@ object SessionRouteSuite extends ZIOSpecDefault:
     )
 
   private def requestWithToken(expiresAt: Option[Instant]) =
-    val verifier = new OperatorTokenVerifier(publicKey, issuer, audience, operator)
+    val verifier = AuthorTokenVerifier.fromPublicKey(publicKey, issuer, audience, author)
     val routes = Main.routesWithTokenVerification(verifier.verify)
     for
       token <- signedToken(expiresAt)
@@ -100,7 +100,7 @@ object SessionRouteSuite extends ZIOSpecDefault:
       .withKeyId(keyId)
       .withIssuer(issuer)
       .withAudience(audience)
-      .withSubject(operator)
+      .withSubject(author)
     expiresAt.fold(claims)(claims.withExpiresAt).sign(signing)
   }
 

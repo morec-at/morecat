@@ -24,9 +24,9 @@ object Main extends ZIOAppDefault:
     for
       issuer <- System.env("AUTH0_ISSUER")
       audience <- System.env("AUTH0_AUDIENCE")
-      operator <- System.env("AUTH0_OPERATOR_SUB")
+      author <- System.env("AUTH0_AUTHOR_SUB")
       jwksUrl <- System.env("AUTH0_JWKS_URL")
-      configuredRoutes <- (issuer, audience, operator, jwksUrl) match
+      configuredRoutes <- (issuer, audience, author, jwksUrl) match
         case (None, None, None, None) => ZIO.succeed(routes)
         case (Some(iss), Some(aud), Some(sub), Some(url))
             if List(iss, aud, sub, url).forall(value => !value.isBlank) =>
@@ -38,13 +38,13 @@ object Main extends ZIOAppDefault:
               "AUTH0_JWKS_URL must use HTTPS or loopback HTTP"
             )
             routesWithTokenVerification(
-              OperatorTokenVerifier.fromJwks(uri.toURL, iss, aud, sub).verify
+              AuthorTokenVerifier.fromJwks(uri.toURL, iss, aud, sub).verify
             )
           }
         case _ =>
           ZIO.fail(
             new IllegalArgumentException(
-              "Set AUTH0_ISSUER, AUTH0_AUDIENCE, AUTH0_OPERATOR_SUB, and AUTH0_JWKS_URL together"
+              "Set AUTH0_ISSUER, AUTH0_AUDIENCE, AUTH0_AUTHOR_SUB, and AUTH0_JWKS_URL together"
             )
           )
     yield configuredRoutes
