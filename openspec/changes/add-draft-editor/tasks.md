@@ -2,7 +2,10 @@
 
 ## 1. 認証と下書き API
 
-- [ ] 1.1 ZIO HTTP と Auth0 を接続し、運営者、指定外アカウント、未認証の各ケースで API の許可・拒否を確認する。
+- [x] 1.1 ZIO HTTP と Auth0 を接続し、執筆者、指定外アカウント、未認証の各ケースでセッション API の許可・拒否を確認する。
+  - 実際の Auth0 テナントとローカル API を使用。執筆者が Universal Login と PKCE で取得したアクセストークンでは、`GET /api/session` が HTTP 200 を返した（[PR #126](https://github.com/morec-at/morecat/pull/126) のリファクタリング前）。
+  - PR #126 のマージ後、指定外アカウントで Universal Login に成功し、PKCE で取得したアクセストークンを送ると、`GET /api/session` が HTTP 401 を返した。
+  - マージ後のローカル API で、トークンなしの `GET /api/session` は HTTP 401、`GET /health` は HTTP 200 を返した。
 - [ ] 1.2 Firestore へのイベント追記、下書き一覧と取得を実装し、空欄の保存、履歴からの復元、古い連番での保存拒否を検証する。
 
 ## 2. 執筆画面
