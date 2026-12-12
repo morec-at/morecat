@@ -9,6 +9,7 @@
 
 ## 仕様と設計判断
 
+* 振る舞いを変更するときは、TDD で進める。失敗するテストを先に書いて失敗理由を確認し、最小限の実装で通してから、必要に応じて整理する。
 * 利用者に見える振る舞いは [OpenSpec の仕様](openspec/specs/) に記録する。変更は本番で確認できる小さな単位に分け、提案、実装、本番確認、アーカイブの順で進める。
 * OpenSpec の変更は `pnpm dlx @fission-ai/openspec@2.2.0 validate <change-name> --strict` で検証する。完了条件を確認してから仕様を反映し、変更をアーカイブする。
 * 用語は [GLOSSARY.md](GLOSSARY.md) に合わせる。設計判断と理由は [docs/adr/](docs/adr/) に [MADR 4.0.0 Full Template](https://adr.github.io/madr/#full-template) で記録する。
