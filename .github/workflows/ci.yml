@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Check Scala formatting and run tests
+        run: nix develop path:. --command bash -c 'cd apps/api && sbt ";scalafmtCheckAll;test"'
+
+  reader:
+    name: Reader build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Install dependencies and build
+        run: nix develop path:. --command bash -c 'cd apps/reader && pnpm install --frozen-lockfile && pnpm run build'
