@@ -22,4 +22,4 @@
 
 ## Impact
 
-執筆用 SPA、Auth0、Cloud Run の API、Firestore を追加する。Eventarc と Read Model Updater を使い、PostgreSQL に執筆用の下書きリードモデルを構築する。
+執筆用 SPA、Auth0、Firestore を追加する。Scala 製の執筆 API と Rust 製の Read Model Updater を独立した Cloud Run サービスとして配置する。Updater は Eventarc の通知を受けて PostgreSQL の下書きリードモデルを更新し、API が一覧と詳細を読み取る。

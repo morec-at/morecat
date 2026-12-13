@@ -13,6 +13,8 @@
 * 執筆用 SPA は Scala.js と Laminar で作る。Scala.js でリアクティブな UI を試したいことが選定理由で、Markdown 入力とプレビューの連動に使う。
 * Auth0 で認証し、事前に指定したユーザー ID にだけ執筆機能を許可する。すべての編集 API で認証と権限を確認し、ログインの入口に `noindex` を付ける。[ADR 0005](../../../docs/adr/0005-use-auth0-for-editor-login.md)
 * Scala と ZIO HTTP で API を実装し、Cloud Run の最小インスタンス数は 0 にする。[ADR 0006](../../../docs/adr/0006-use-zio-for-backend.md)
+* Read Model Updater は `apps/read-model-updater/` に独立した Rust の Cargo プロジェクトとして作成する。API とは別の Cloud Run サービスにデプロイし、最小インスタンス数は 0 にする。[ADR 0008](../../../docs/adr/0008-use-rust-for-read-model-updater.md)
+* Scala の API が Firestore に書き込むイベントのパス、フィールド名、型、記事ごとの連番の意味を両サービスの契約として管理する。Rust の Updater は Eventarc の通知を契機に Firestore の履歴を読み、PostgreSQL を更新する。API は一覧・詳細・反映状況の取得にこのリードモデルを使う。
 * Firestore を記事履歴の正本とする。保存時は、編集開始時点の連番と現在の連番を Firestore の同じトランザクションで照合してからイベントを追記する。[ADR 0003](../../../docs/adr/0003-event-sourcing-with-firestore.md)
 * 新規保存では SPA が操作ごとに UUID を生成し、`POST /api/drafts` の `Idempotency-Key` に指定する。API は認証・認可と UUID の形式検証後、キーを執筆者ごとの `CommandId` として扱う。初回はサーバーが記事 ID を生成し、連番 1 の `DraftSaved` とコマンドの記録（入力のハッシュ、記事 ID、連番）を同一の Firestore トランザクションで作成する。並行要求も同じ記録を照合し、同じ入力なら初回の記事 ID と連番を返す。入力が違えば追記せず HTTP 409 を返す。
 * 応答が失われたら送信時のキーと入力で再送する。記事 ID と連番を取得した後は反映状況だけを照会する。
