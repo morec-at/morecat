@@ -4,6 +4,8 @@ status: accepted
 
 # Scala バックエンドに ZIO を使う
 
+> 2026-12-14 追記。当初は執筆 API と Read Model Updater の両方に Scala と ZIO を採用した。Updater を独立した Cloud Run サービスとして実装するにあたり、起動時の負荷と Rust を学ぶ目的を踏まえて言語を再検討した。[ADR 0008](0008-use-rust-for-read-model-updater.md) で Updater の実装言語を Rust に変更した。執筆 API には引き続き本決定を適用する。以下は当初の決定の記録である。
+
 ## Context and Problem Statement
 
 編集 API と Read Model Updater を Scala で実装する。
