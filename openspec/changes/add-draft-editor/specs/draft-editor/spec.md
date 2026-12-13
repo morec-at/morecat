@@ -88,6 +88,12 @@ The system SHALL prevent concurrent deliveries from regressing draft content or 
 * **WHEN** 同じ記事の連番 3 の反映後に並行処理中だった連番 2 の更新が試みられる
 * **THEN** 一覧・詳細は連番 3 の内容を保持し、連番 3 の保存は反映済みのままとなる
 
+#### Scenario: 復元開始前に実行中の処理が残っている
+
+* **WHEN** 下書き API と通常の Updater の新規受付を停止した時点で、受付済みの処理が残っているか、書き込みの成否が不明である
+* **THEN** 全処理の終了と書き込み結果を確認できるまで、データベースの復元もリードモデルの初期化も開始しない
+* **AND** 再構築後の整合性を確認するまで、新規受付を停止したままにする
+
 #### Scenario: 復元時点が異なる
 
 * **WHEN** 復元により PostgreSQL の進捗が Firestore の履歴より遅れる、または先行する
