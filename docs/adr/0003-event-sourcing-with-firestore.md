@@ -44,3 +44,5 @@ ZIO API は、編集開始時の連番との照合、初回公開時のスラッ
 ## More Information
 
 この決定は [ADR 0002](0002-event-sourcing-with-kurrentdb.md) を置き換える。
+
+執筆用の下書きリードモデルと保存完了の条件は [ADR 0007](0007-project-drafts-to-postgresql.md) に記録している。
