@@ -43,6 +43,22 @@ The editor SHALL save the draft on explicit request and allow the operator to re
 * **WHEN** 運営者が別の PC でログインし、下書き一覧から保存済みの記事を開く
 * **THEN** 最後に保存したタイトルと本文を編集できる
 
+### Requirement: 下書きを読み取れるようになってから保存完了を表示する
+
+The editor SHALL display save completion only after the saved revision is visible in the draft list and detail. If waiting for the revision times out, the editor SHALL preserve the entered title and body and allow the author to check the status of the same save without appending another event.
+
+#### Scenario: 保存した下書きがリードモデルに反映される
+
+* **WHEN** 下書きの保存が受け付けられ、保存イベントがまだ PostgreSQL の下書きリードモデルに反映されていない
+* **THEN** 画面は保存中と表示し、対象の連番まで反映されてから保存完了を表示する
+* **AND** 保存完了後に一覧または詳細を開くと、その連番以降の下書きを取得できる
+
+#### Scenario: 反映を待つ間にタイムアウトする
+
+* **WHEN** 保存イベントの追記後、リードモデルへの反映を待つ処理がタイムアウトする
+* **THEN** 画面は反映待ちであることを示し、入力したタイトルと本文を保持する
+* **AND** 執筆者はイベントを再追記せずに、同じ保存の反映状況を確認できる
+
 ### Requirement: 古い画面からの上書きを防ぐ
 
 The editor SHALL reject a save based on a stale revision and preserve the unsaved input on screen.

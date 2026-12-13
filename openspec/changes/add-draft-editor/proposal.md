@@ -8,6 +8,7 @@
 
 * 運営者本人向けに、下書きの一覧、作成、再編集と Markdown プレビューを提供する。
 * 下書きをサーバーに保存し、古い画面からの上書き時には入力内容を保持して競合を知らせる。
+* 下書きが一覧・詳細で読めるようになってから、保存完了を表示する。
 * 公開、公開取り消し、記事の削除、画像アップロードは後続の変更で扱う。
 
 ## Capabilities
@@ -20,4 +21,4 @@
 
 ## Impact
 
-執筆用 SPA、Auth0、Cloud Run の API、Firestore を追加する。
+執筆用 SPA、Auth0、Cloud Run の API、Firestore を追加する。Eventarc と Read Model Updater を使い、PostgreSQL に執筆用の下書きリードモデルを構築する。
