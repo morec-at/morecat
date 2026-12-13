@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.9",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "wrangler": "4.172.0"
   }
 }
