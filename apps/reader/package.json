@@ -11,8 +11,8 @@
     "deploy": "pnpm run build && wrangler deploy"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "14.4.9",
-    "astro": "7.4.13",
-    "wrangler": "4.169.0"
+    "@astrojs/cloudflare": "14.4.10",
+    "astro": "7.4.14",
+    "wrangler": "4.172.0"
   }
 }
