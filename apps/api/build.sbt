@@ -14,8 +14,10 @@ lazy val api = project
       "-Werror"
     ),
     libraryDependencies += "dev.zio" %% "zio-http" % "3.12.0",
+    libraryDependencies += "dev.zio" %% "zio-json" % "1.0.0",
     libraryDependencies += "com.auth0" % "java-jwt" % "4.6.2",
     libraryDependencies += "com.auth0" % "jwks-rsa" % "0.24.2",
+    libraryDependencies += "com.google.cloud" % "google-cloud-firestore" % "3.55.0",
     libraryDependencies += "dev.zio" %% "zio-test" % "2.1.27" % Test,
     libraryDependencies += "dev.zio" %% "zio-test-sbt" % "2.1.27" % Test
   )

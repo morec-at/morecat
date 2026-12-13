@@ -6,7 +6,11 @@
   - 実際の Auth0 テナントとローカル API を使用。執筆者が Universal Login と PKCE で取得したアクセストークンでは、`GET /api/session` が HTTP 200 を返した（[PR #126](https://github.com/morec-at/morecat/pull/126) のリファクタリング前）。
   - PR #126 のマージ後、指定外アカウントで Universal Login に成功し、PKCE で取得したアクセストークンを送ると、`GET /api/session` が HTTP 401 を返した。
   - マージ後のローカル API で、トークンなしの `GET /api/session` は HTTP 401、`GET /health` は HTTP 200 を返した。
-- [ ] 1.2 Firestore へのイベント追記、下書き一覧と取得を実装し、空欄の保存、履歴からの復元、古い連番での保存拒否を検証する。
+- [x] 1.2 Firestore へのイベント追記、下書き一覧と取得を実装し、空欄の保存、履歴からの復元、古い連番での保存拒否を検証する。
+  - Firestore エミュレーターと執筆者の署名済みテストトークンで確認した。`POST /api/drafts` は、タイトルと本文が空でも HTTP 201 と記事 ID を返し、連番 `1` の `DraftSaved` を空文字のまま保存した。
+  - 下書きの一覧と詳細は HTTP 200 と JSON を返し、イベント履歴から記事ごとの最新のタイトル・本文・連番を復元した。トークンなしの一覧リクエストは HTTP 401 を返し、一覧取得処理を呼ばなかった。
+  - 最新の連番が `2` の記事を `PUT /api/drafts/{articleId}` で更新した。連番 `1` を送ると HTTP 409 が返り、履歴は変わらなかった。連番 `2` を送ると HTTP 200 と連番 `3` の JSON が返り、元の2件を保持したまま `DraftSaved` が1件追記された。
+  - Nix シェルで Firestore エミュレーターを使って `sbt test` を実行し、全17テストが成功した。`scalafmtCheckAll` も成功した。
 
 ## 2. 執筆画面
 
