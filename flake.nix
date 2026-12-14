@@ -11,11 +11,19 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in {
-          default = pkgs.mkShellNoCC {
+          default = pkgs.mkShell {
+            RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
+
             packages = [
+              pkgs.rustc
+              pkgs.cargo
+              pkgs.rustfmt
+              pkgs.clippy
+              pkgs.rust-analyzer
               pkgs.nodejs_24
               pkgs.pnpm
               pkgs.jdk25
+              pkgs.postgresql_17
               (pkgs.sbt.override { jre = pkgs.jdk25; })
             ];
           };
