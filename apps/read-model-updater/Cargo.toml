@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+firestore = "=0.67.0"
+serde = { version = "=1.0.228", features = ["derive"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
 
 [dev-dependencies]
