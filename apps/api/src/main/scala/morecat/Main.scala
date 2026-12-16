@@ -64,12 +64,12 @@ object Main extends ZIOAppDefault:
             case Some(save) =>
               request.body.asString.flatMap { body =>
                 body.fromJson[CreateDraftRequest] match
-                  case Left(_)      => ZIO.succeed(Response.status(Status.BadRequest))
-                  case Right(draft) =>
+                  case Right(draft) if isValidDraft(draft.title, draft.body) =>
                     for
                       articleId <- Random.nextUUID.map(_.toString)
                       _ <- save(articleId, draft.title, draft.body)
                     yield Response.json(CreatedDraft(articleId).toJson).status(Status.Created)
+                  case _ => ZIO.succeed(Response.status(Status.BadRequest))
               }
         )
       },
@@ -95,7 +95,8 @@ object Main extends ZIOAppDefault:
               case Some(save) =>
                 request.body.asString.flatMap { body =>
                   body.fromJson[UpdateDraftRequest] match
-                    case Right(draft) if draft.expectedSequence > 0 =>
+                    case Right(draft)
+                        if draft.expectedSequence > 0 && isValidDraft(draft.title, draft.body) =>
                       save(articleId, draft.expectedSequence, draft.title, draft.body).map {
                         case Left(_)         => Response.status(Status.Conflict)
                         case Right(sequence) =>
@@ -108,6 +109,9 @@ object Main extends ZIOAppDefault:
           )
       }
     )
+
+  private def isValidDraft(title: String, body: String): Boolean =
+    !title.contains('\u0000') && !body.contains('\u0000')
 
   private def draftResponse(articleId: String, draft: RestoredDraft): DraftResponse =
     DraftResponse(articleId, draft.title, draft.body, draft.sequence)

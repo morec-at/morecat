@@ -20,6 +20,8 @@
               pkgs.rustfmt
               pkgs.clippy
               pkgs.rust-analyzer
+              pkgs.pkg-config
+              pkgs.openssl
               pkgs.nodejs_24
               pkgs.pnpm
               pkgs.jdk25

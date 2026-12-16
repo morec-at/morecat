@@ -62,6 +62,18 @@ object DraftRouteSuite extends ZIOSpecDefault:
           draft == Right(Draft("article-a", "A title", "A body", 2L))
         )
       } @@ TestAspect.ifEnvSet("FIRESTORE_EMULATOR_HOST"),
+      test("POST /api/drafts rejects NUL in the title with HTTP 400 without saving") {
+        assertRejected(Method.POST, "タイトル\u0000テスト", "正常な本文")
+      },
+      test("POST /api/drafts rejects NUL in the body with HTTP 400 without saving") {
+        assertRejected(Method.POST, "正常なタイトル", "本文\u0000テスト")
+      },
+      test("PUT /api/drafts/{articleId} rejects NUL in the title with HTTP 400 without saving") {
+        assertRejected(Method.PUT, "タイトル\u0000テスト", "正常な本文")
+      },
+      test("PUT /api/drafts/{articleId} rejects NUL in the body with HTTP 400 without saving") {
+        assertRejected(Method.PUT, "正常なタイトル", "本文\u0000テスト")
+      },
       test("POST /api/drafts creates an article with an empty title and body for the author") {
         for
           fixture <- authorDraftRoutes
@@ -149,6 +161,31 @@ object DraftRouteSuite extends ZIOSpecDefault:
       } @@ TestAspect.ifEnvSet("FIRESTORE_EMULATOR_HOST")
     )
 
+  private final case class Update(title: String, body: String, expectedSequence: Long)
+      derives JsonEncoder
+
+  private def assertRejected(method: Method, title: String, body: String) =
+    val (path, json) =
+      if method == Method.PUT then ("/api/drafts/article-a", Update(title, body, 1L).toJson)
+      else ("/api/drafts", Map("title" -> title, "body" -> body).toJson)
+    for
+      auth <- authorCredentials
+      (verifier, authorization) = auth
+      calls <- Ref.make(0)
+      routes = Main.routesWithTokenVerification(
+        verifier.verify,
+        createDraft = Some((_, _, _) => calls.update(_ + 1)),
+        updateDraft = Some((_, _, _, _) => calls.update(_ + 1).as(Right(2L)))
+      )
+      response <- routes.run(
+        method,
+        Path.decode(path),
+        authorization ++ Headers(Header.ContentType(MediaType.application.json)),
+        Body.fromString(json)
+      )
+      callCount <- calls.get
+    yield assertTrue(response.status == Status.BadRequest, callCount == 0)
+
   private def isJson(response: Response): Boolean =
     response.header(Header.ContentType).exists(_.mediaType == MediaType.application.json)
 
@@ -186,6 +223,19 @@ object DraftRouteSuite extends ZIOSpecDefault:
         .fail(new IllegalStateException(s"Expected to save draft sequence 2, got $saved"))
         .unless(saved == Right(2L))
       _ <- store.saveNewDraft("article-b", "B title", "B body")
+      auth <- authorCredentials
+      (verifier, authorization) = auth
+      routes = Main.routesWithTokenVerification(
+        verifier.verify,
+        loadDrafts = Some(store.listDrafts),
+        loadDraft = Some(store.restoreDraft),
+        createDraft = Some(store.saveNewDraft),
+        updateDraft = Some(store.saveDraft)
+      )
+    yield (routes, authorization, firestore)
+
+  private def authorCredentials =
+    for
       keyPair <- ZIO.attempt {
         val generator = KeyPairGenerator.getInstance("RSA")
         generator.initialize(2048)
@@ -205,11 +255,4 @@ object DraftRouteSuite extends ZIOSpecDefault:
           .withExpiresAt(Instant.now().plusSeconds(300))
           .sign(Algorithm.RSA256(publicKey, keyPair.getPrivate.asInstanceOf[RSAPrivateKey]))
       }
-      routes = Main.routesWithTokenVerification(
-        verifier.verify,
-        loadDrafts = Some(store.listDrafts),
-        loadDraft = Some(store.restoreDraft),
-        createDraft = Some(store.saveNewDraft),
-        updateDraft = Some(store.saveDraft)
-      )
-    yield (routes, Headers("Authorization", s"Bearer $token"), firestore)
+    yield (verifier, Headers("Authorization", s"Bearer $token"))
