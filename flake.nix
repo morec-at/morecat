@@ -10,6 +10,13 @@
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          firestoreJar = pkgs.fetchurl {
+            url = "https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.21.0.jar";
+            hash = "sha256-w9NoConZRqkKAnNl6hTCbGRyoWK8838Jm7sevWbSXo4=";
+          };
+          firestoreEmulator = pkgs.writeShellScriptBin "firestore-emulator" ''
+            exec ${pkgs.jdk25}/bin/java -jar ${firestoreJar} "$@"
+          '';
         in {
           default = pkgs.mkShell {
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
@@ -25,6 +32,7 @@
               pkgs.nodejs_24
               pkgs.pnpm
               pkgs.jdk25
+              firestoreEmulator
               pkgs.postgresql_17
               (pkgs.sbt.override { jre = pkgs.jdk25; })
             ];

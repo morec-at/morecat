@@ -2,10 +2,22 @@
 
 ## 開発環境
 
-* リポジトリのルートで `nix develop path:.` を実行し、Node.js と pnpm のバージョンをそろえる。
+* リポジトリのルートで `nix develop path:.` を実行し、読者サイト、執筆 API、Read Model Updater（RMU）の開発ツールをそろえる。
 * 読者サイトの依存関係は `apps/reader/` で `pnpm install --frozen-lockfile` を使ってインストールする。依存関係を変更した場合は、同じディレクトリの `pnpm-lock.yaml` も更新する。
 * `apps/reader/` で、通常のローカル開発には `pnpm run dev`、Cloudflare Workers のランタイムでの確認には `pnpm run dev:workers` を使う。
 * 公開サイトの変更は `apps/reader/` で `pnpm run build` を実行して検証する。環境の詳細は [README.md](README.md) を参照する。
+
+## バックエンドの開発
+
+* 執筆 API（`apps/api/`）の変更は、リポジトリのルートで `nix develop path:. --command bash .github/scripts/check-backend.sh api` を実行して検証する。
+* RMU（`apps/read-model-updater/`）の変更は、リポジトリのルートで `nix develop path:. --command bash .github/scripts/check-backend.sh rmu` を実行して検証する。
+* Firestore のイベント形式や `shared/database/read-models/` の PostgreSQL 共有スキーマを変更した場合は、両方のチェックを実行する。
+* 統合テストではチェック用スクリプトが起動する Firestore エミュレーターと、RMU 用の一時 PostgreSQL を使う。Eventarc 通知の手動確認は [README.md](README.md) を参照する。
+
+## GitHub Actions
+
+* Action の追加・更新にはリリースから 7 日以上経過したバージョンを使い、`gh actions-lock` で `.github/workflows/actions.lock` を更新する。
+* ワークフローを変更したら `actionlint` で検証する。
 
 ## 仕様と設計判断
 

@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'cachix/install-nix-action@v32.1.0'
+        - 'nix-community/cache-nix-action@v7.0.2'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
@@ -17,3 +18,8 @@ dependencies:
         commit: 'sha1-382a9ed9481c7c1f94f68b72ef105b3417c73877'
         owner_id: 36824654
         repo_id: 212301524
+    'nix-community/cache-nix-action@v7.0.2':
+        ref: 'v7.0.2'
+        commit: 'sha1-7df957e333c1e5da7721f60227dbba6d06080569'
+        owner_id: 33221035
+        repo_id: 660071037

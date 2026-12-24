@@ -1,10 +1,18 @@
+mod common;
+
+use axum::body::Body;
+use axum::http::StatusCode;
 use firestore::FirestoreDb;
+use morecat_read_model_updater::eventarc::{load_notification_history, project_notification};
 use morecat_read_model_updater::firestore_events::{load_draft, load_history};
+use morecat_read_model_updater::http::router;
 use morecat_read_model_updater::rebuild::{rebuild_all_drafts, rebuild_draft};
 use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgConnection};
 use std::process::Command;
 use std::time::SystemTime;
+use tower::ServiceExt;
 
 #[derive(Serialize, Deserialize)]
 struct SavedDocument {
@@ -73,6 +81,235 @@ async fn read_drafts(connection: &mut PgConnection) -> Result<Vec<DraftRow>, sql
     sqlx::query_as("SELECT article_id, title, body, sequence FROM drafts ORDER BY article_id")
         .fetch_all(connection)
         .await
+}
+
+async fn http_projection_fixture(
+    sequences: &[i64],
+) -> Result<(String, FirestoreDb, sqlx::PgPool), Box<dyn std::error::Error>> {
+    assert!(!std::env::var("FIRESTORE_EMULATOR_HOST")?.trim().is_empty());
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_nanos();
+    let project_id = format!("demo-http-{nonce}");
+    let db = FirestoreDb::new(&project_id).await?;
+    insert_history(&db, "article-a", "A-", sequences).await?;
+    // Keep the temporary table on the same session for the handler and assertions.
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("TEST_DATABASE_URL")?)
+        .await?;
+    sqlx::query("SET search_path TO pg_temp")
+        .execute(&pool)
+        .await?;
+    sqlx::query(include_str!(
+        "../../../shared/database/read-models/drafts.sql"
+    ))
+    .execute(&pool)
+    .await?;
+    Ok((project_id, db, pool))
+}
+
+#[tokio::test]
+async fn projects_latest_draft_on_http_notification() -> Result<(), Box<dyn std::error::Error>> {
+    let (project_id, db, pool) = http_projection_fixture(&[1, 2, 3]).await?;
+    insert_history(&db, "article-b", "B-", &[1]).await?;
+    let request = common::document_created_request(&project_id, "articles/article-a/events/2")
+        .map(Body::from);
+    let app = router(db, pool.clone());
+    let response = app.oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let mut connection = pool.acquire().await?;
+    let rows = read_drafts(&mut connection).await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0],
+        ("article-a".into(), "記事 A-3".into(), "本文 A-3".into(), 3)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn returns_500_when_database_connection_is_unavailable()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (project_id, db, pool) = http_projection_fixture(&[1]).await?;
+    let app = router(db, pool.clone());
+    pool.close().await;
+
+    let request = common::document_created_request(&project_id, "articles/article-a/events/1")
+        .map(Body::from);
+    let response = app.oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    Ok(())
+}
+
+#[tokio::test]
+async fn returns_500_when_draft_projection_fails() -> Result<(), Box<dyn std::error::Error>> {
+    let (project_id, db, pool) = http_projection_fixture(&[1, 2, 3]).await?;
+    sqlx::query("ALTER TABLE drafts ADD CONSTRAINT reject_sequence_three CHECK (sequence <> 3)")
+        .execute(&pool)
+        .await?;
+    assert_500_preserves_first_draft(&project_id, db, pool).await
+}
+
+#[tokio::test]
+async fn returns_500_when_loading_history_fails() -> Result<(), Box<dyn std::error::Error>> {
+    #[derive(Serialize, Deserialize)]
+    struct DraftSavedWithoutBody {
+        r#type: String,
+        title: String,
+        sequence: i64,
+    }
+
+    let (project_id, db, pool) = http_projection_fixture(&[1, 2]).await?;
+    let document = DraftSavedWithoutBody {
+        r#type: "DraftSaved".into(),
+        title: "記事 A-3".into(),
+        sequence: 3,
+    };
+    db.fluent()
+        .insert()
+        .into("events")
+        .document_id("3")
+        .parent(db.parent_path("articles", "article-a")?)
+        .object(&document)
+        .execute::<DraftSavedWithoutBody>()
+        .await?;
+
+    assert_500_preserves_first_draft(&project_id, db, pool).await
+}
+
+async fn assert_500_preserves_first_draft(
+    project_id: &str,
+    db: FirestoreDb,
+    pool: sqlx::PgPool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::query(
+        "INSERT INTO drafts (article_id, title, body, sequence) VALUES ('article-a', '記事 A-1', '本文 A-1', 1)",
+    )
+    .execute(&pool)
+    .await?;
+
+    let request =
+        common::document_created_request(project_id, "articles/article-a/events/3").map(Body::from);
+    let response = router(db, pool.clone()).oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    let mut connection = pool.acquire().await?;
+    let rows = read_drafts(&mut connection).await?;
+    assert_eq!(
+        rows,
+        [("article-a".into(), "記事 A-1".into(), "本文 A-1".into(), 1)]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn projects_latest_draft_on_notification() -> Result<(), Box<dyn std::error::Error>> {
+    let host = std::env::var("FIRESTORE_EMULATOR_HOST")?;
+    assert!(!host.trim().is_empty());
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_nanos();
+    let db = FirestoreDb::new(format!("demo-proj-{nonce}")).await?;
+    insert_history(&db, "article-a", "A-", &[1, 2, 3]).await?;
+    insert_history(&db, "article-b", "B-", &[1]).await?;
+    let mut connection = empty_read_model().await?;
+
+    project_notification(&db, &mut connection, "articles/article-a/events/2").await?;
+
+    let rows = read_drafts(&mut connection).await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0],
+        ("article-a".into(), "記事 A-3".into(), "本文 A-3".into(), 3)
+    );
+    Ok(())
+}
+
+async fn assert_notifications_match_rebuild(
+    sequences: &[i64],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let host = std::env::var("FIRESTORE_EMULATOR_HOST")?;
+    assert!(!host.trim().is_empty());
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_nanos();
+    let db = FirestoreDb::new(format!("demo-cmp-{nonce}")).await?;
+    insert_history(&db, "article-a", "A-", &[1, 2, 3]).await?;
+    let mut projected = empty_read_model().await?;
+    let mut rebuilt = empty_read_model().await?;
+
+    for sequence in sequences {
+        let document = format!("articles/article-a/events/{sequence}");
+        project_notification(&db, &mut projected, &document).await?;
+    }
+    rebuild_draft(&db, &mut rebuilt, "article-a").await?;
+
+    let rows = read_drafts(&mut projected).await?;
+    assert_eq!(rows, read_drafts(&mut rebuilt).await?);
+    assert_eq!(
+        rows,
+        [("article-a".into(), "記事 A-3".into(), "本文 A-3".into(), 3)]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn duplicate_notifications_match_rebuild() -> Result<(), Box<dyn std::error::Error>> {
+    assert_notifications_match_rebuild(&[1, 2, 2, 3, 3]).await
+}
+
+#[tokio::test]
+async fn reverse_order_notifications_match_rebuild() -> Result<(), Box<dyn std::error::Error>> {
+    assert_notifications_match_rebuild(&[3, 2, 1]).await
+}
+
+#[tokio::test]
+async fn loads_only_the_notified_article_history() -> Result<(), Box<dyn std::error::Error>> {
+    let host = std::env::var("FIRESTORE_EMULATOR_HOST")?;
+    assert!(!host.trim().is_empty());
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_nanos();
+    let db = FirestoreDb::new(format!("demo-evt-{nonce}")).await?;
+    insert_history(&db, "article-a", "A-", &[3, 1, 2]).await?;
+    insert_history(&db, "article-b", "B-", &[1]).await?;
+
+    let history = load_notification_history(&db, "articles/article-a/events/3")
+        .await?
+        .expect("valid event document path");
+
+    assert_eq!(history.len(), 3);
+    for (event, sequence) in history.iter().zip(1..=3) {
+        assert_eq!(event.article_id, "article-a");
+        assert_eq!(event.sequence, sequence);
+        assert_eq!(event.title, format!("記事 A-{sequence}"));
+        assert_eq!(event.body, format!("本文 A-{sequence}"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn loads_events_newer_than_the_notification() -> Result<(), Box<dyn std::error::Error>> {
+    let host = std::env::var("FIRESTORE_EMULATOR_HOST")?;
+    assert!(!host.trim().is_empty());
+    let nonce = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_nanos();
+    let db = FirestoreDb::new(format!("demo-late-{nonce}")).await?;
+    insert_history(&db, "article-a", "A-", &[3, 1, 2]).await?;
+
+    let history = load_notification_history(&db, "articles/article-a/events/2")
+        .await?
+        .expect("valid event document path");
+
+    let sequences: Vec<_> = history.iter().map(|event| event.sequence).collect();
+    assert_eq!(sequences, [1, 2, 3]);
+    assert_eq!(history[2].article_id, "article-a");
+    assert_eq!(history[2].title, "記事 A-3");
+    assert_eq!(history[2].body, "本文 A-3");
+    Ok(())
 }
 
 #[tokio::test]
