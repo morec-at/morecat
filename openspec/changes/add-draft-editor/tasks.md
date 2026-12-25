@@ -40,5 +40,8 @@
 ## 3. 本番確認
 
 - [ ] 3.1 Auth0、執筆用 SPA、Cloud Run API、Firestore、Eventarc、Read Model Updater、Cloud SQL for PostgreSQL を本番に設定し、Firestore と Cloud SQL の日次バックアップが 7 日間保持される設定を確認する。
+- [ ] 3.1.1 Updater の Ingress が Internal、Invoker IAM チェックが有効であることを確認する。トリガー用と実行用の専用サービスアカウントを分離し、継承を含む実効権限を確認する。`allUsers`、`allAuthenticatedUsers` や意図しない主体に呼び出し権限がないことを確認する。
+- [ ] 3.1.2 Ingress が許可する内部の送信元から、正しい CloudEvents ヘッダーで未認証の POST と、呼び出し権限のないサービスアカウントの有効な ID トークン付き POST を送る。どちらも Cloud Run が拒否し、Updater に届かず下書きが更新されないことを確認する。
+- [ ] 3.1.3 Firestore に `DraftSaved` を追記し、専用サービスアカウントを使う Eventarc の実配信で Updater が HTTP 204 を返し、対象記事の最新の下書きが PostgreSQL に反映されることを確認する。
 - [ ] 3.2 本番で本人限定のログイン、反映後の保存完了表示、別の PC からの再開、古い画面からの保存拒否と入力保持を確認する。
   - Updater のコールドスタート時と起動済みの場合を分け、起動時間、イベント追記から反映までの時間、メモリ使用量を記録する。
