@@ -26,7 +26,7 @@ pub async fn rebuild_draft(
     Ok(())
 }
 
-async fn apply_history(
+pub(crate) async fn apply_history(
     connection: &mut PgConnection,
     events: &[DraftSaved],
 ) -> Result<(), sqlx::Error> {
