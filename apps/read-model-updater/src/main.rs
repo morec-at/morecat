@@ -17,6 +17,9 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    tracing::subscriber::set_global_default(morecat_read_model_updater::log_subscriber(
+        std::io::stderr,
+    ))?;
     let config = FirestoreConfig::from_env()?;
     let port = match env::var("PORT") {
         Ok(value) => value.parse::<u16>()?,

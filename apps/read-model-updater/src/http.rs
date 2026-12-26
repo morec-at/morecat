@@ -1,9 +1,10 @@
-use crate::eventarc::{extract_article_id, project_notification};
+use crate::eventarc::{ProjectionError, extract_article_id, project_notification};
 use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use firestore::FirestoreDb;
+use firestore::errors::FirestoreError;
 use sqlx::PgPool;
 use std::env::{self, VarError};
 use std::fmt;
@@ -75,13 +76,28 @@ fn non_blank_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter(|value| !value.trim().is_empty())
 }
 
+fn sql_error_kind(error: &sqlx::Error) -> &'static str {
+    match error {
+        sqlx::Error::PoolClosed => "pool_closed",
+        sqlx::Error::PoolTimedOut => "pool_timeout",
+        sqlx::Error::Database(source) if source.is_check_violation() => "check_violation",
+        sqlx::Error::Database(_) => "database",
+        sqlx::Error::Io(_) => "io",
+        _ => "other",
+    }
+}
+
 async fn handle_event(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
     let Some(document) = non_blank_header(&headers, "ce-document") else {
         return StatusCode::BAD_REQUEST;
     };
-    if non_blank_header(&headers, "ce-id").is_none()
-        || non_blank_header(&headers, "ce-source") != Some(state.source.as_str())
-        || extract_article_id(document).is_none()
+    let (Some(event_id), Some(article_id)) = (
+        non_blank_header(&headers, "ce-id"),
+        extract_article_id(document),
+    ) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    if non_blank_header(&headers, "ce-source") != Some(state.source.as_str())
         || non_blank_header(&headers, "ce-specversion") != Some("1.0")
         || non_blank_header(&headers, "ce-type")
             != Some("google.cloud.firestore.document.v1.created")
@@ -89,12 +105,45 @@ async fn handle_event(State(state): State<AppState>, headers: HeaderMap) -> Stat
         return StatusCode::BAD_REQUEST;
     }
 
-    let Ok(mut connection) = state.pool.acquire().await else {
-        return StatusCode::INTERNAL_SERVER_ERROR;
+    let mut connection = match state.pool.acquire().await {
+        Ok(connection) => connection,
+        Err(error) => {
+            tracing::error!(
+                severity = "ERROR",
+                operation = "acquire_connection",
+                error_kind = sql_error_kind(&error),
+                event_id,
+                article_id,
+                "Failed to acquire PostgreSQL connection"
+            );
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        }
     };
     match project_notification(&state.db, &mut connection, document).await {
         Ok(()) => StatusCode::NO_CONTENT,
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        Err(error) => {
+            let (operation, error_kind) = match &error {
+                ProjectionError::LoadHistory(source) => {
+                    let kind = match source {
+                        FirestoreError::DeserializeError(_) => "deserialize",
+                        FirestoreError::DatabaseError(_) => "database",
+                        FirestoreError::NetworkError(_) => "network",
+                        _ => "other",
+                    };
+                    ("load_history", kind)
+                }
+                ProjectionError::ApplyHistory(source) => ("apply_history", sql_error_kind(source)),
+            };
+            tracing::error!(
+                severity = "ERROR",
+                operation,
+                error_kind,
+                event_id,
+                article_id,
+                "{error}"
+            );
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     }
 }
 

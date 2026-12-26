@@ -150,6 +150,37 @@ async fn projects_latest_draft_on_other_event_notification()
     Ok(())
 }
 
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl LogBuffer {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let writer = self.clone();
+        let subscriber = morecat_read_model_updater::log_subscriber(move || writer.clone());
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn error_log(&self) -> serde_json::Value {
+        let bytes = self.0.lock().unwrap();
+        assert!(!bytes.is_empty(), "expected an error log");
+        let log: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(log["severity"], "ERROR");
+        assert_eq!(log["event_id"], "event-001");
+        assert_eq!(log["article_id"], "article-a");
+        log
+    }
+}
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[tokio::test]
 async fn returns_500_when_database_connection_is_unavailable()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -157,10 +188,20 @@ async fn returns_500_when_database_connection_is_unavailable()
     let app = router(db, pool.clone());
     pool.close().await;
 
+    let logs = LogBuffer::default();
+    let _guard = logs.capture();
     let request = common::document_created_request(&project_id, "articles/article-a/events/1")
         .map(Body::from);
     let response = app.oneshot(request).await?;
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let log = logs.error_log();
+    assert_eq!(log["message"], "Failed to acquire PostgreSQL connection");
+    assert_eq!(log["operation"], "acquire_connection");
+    assert_eq!(log["error_kind"], "pool_closed");
+    assert!(
+        !log.to_string()
+            .contains(&std::env::var("TEST_DATABASE_URL")?)
+    );
     Ok(())
 }
 
@@ -170,7 +211,19 @@ async fn returns_500_when_draft_projection_fails() -> Result<(), Box<dyn std::er
     sqlx::query("ALTER TABLE drafts ADD CONSTRAINT reject_sequence_three CHECK (sequence <> 3)")
         .execute(&pool)
         .await?;
-    assert_500_preserves_first_draft(&project_id, db, pool).await
+    let logs = LogBuffer::default();
+    let _guard = logs.capture();
+    assert_500_preserves_first_draft(&project_id, db, pool).await?;
+    let log = logs.error_log();
+    assert_eq!(log["message"], "Failed to apply draft history");
+    assert_eq!(log["operation"], "apply_history");
+    assert_eq!(log["error_kind"], "check_violation");
+    let output = log.to_string();
+    assert!(!output.contains("記事 A-3"));
+    assert!(!output.contains("本文 A-3"));
+    assert!(!output.contains("reject_sequence_three"));
+    assert!(!output.contains(&std::env::var("TEST_DATABASE_URL")?));
+    Ok(())
 }
 
 #[tokio::test]
@@ -197,7 +250,16 @@ async fn returns_500_when_loading_history_fails() -> Result<(), Box<dyn std::err
         .execute::<DraftSavedWithoutBody>()
         .await?;
 
-    assert_500_preserves_first_draft(&project_id, db, pool).await
+    let logs = LogBuffer::default();
+    let _guard = logs.capture();
+    assert_500_preserves_first_draft(&project_id, db, pool).await?;
+    let log = logs.error_log();
+    assert_eq!(log["message"], "Failed to load Firestore history");
+    assert_eq!(log["operation"], "load_history");
+    assert_eq!(log["error_kind"], "deserialize");
+    assert!(!log.to_string().contains(&document.title));
+    assert!(!log.to_string().contains("本文 A-2"));
+    Ok(())
 }
 
 async fn assert_500_preserves_first_draft(
