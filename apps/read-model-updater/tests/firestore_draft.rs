@@ -130,6 +130,27 @@ async fn projects_latest_draft_on_http_notification() -> Result<(), Box<dyn std:
 }
 
 #[tokio::test]
+async fn projects_latest_draft_on_other_event_notification()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (project_id, db, pool) = http_projection_fixture(&[1, 3]).await?;
+    insert_other_event(&db, "article-a", 2).await?;
+    let request = common::document_created_request(&project_id, "articles/article-a/events/2")
+        .map(Body::from);
+
+    let response = router(db, pool.clone()).oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let mut connection = pool.acquire().await?;
+    let rows = read_drafts(&mut connection).await?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0],
+        ("article-a".into(), "記事 A-3".into(), "本文 A-3".into(), 3)
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn returns_500_when_database_connection_is_unavailable()
 -> Result<(), Box<dyn std::error::Error>> {
     let (project_id, db, pool) = http_projection_fixture(&[1]).await?;
@@ -312,14 +333,18 @@ async fn loads_events_newer_than_the_notification() -> Result<(), Box<dyn std::e
     Ok(())
 }
 
-#[tokio::test]
-async fn rebuilds_the_latest_draft_for_each_article() -> Result<(), Box<dyn std::error::Error>> {
+async fn isolated_firestore() -> Result<FirestoreDb, Box<dyn std::error::Error>> {
     let host = std::env::var("FIRESTORE_EMULATOR_HOST")?;
     assert!(!host.trim().is_empty());
     let nonce = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)?
         .as_nanos();
-    let db = FirestoreDb::new(format!("demo-all-{nonce}")).await?;
+    Ok(FirestoreDb::new(format!("demo-all-{nonce}")).await?)
+}
+
+#[tokio::test]
+async fn rebuilds_the_latest_draft_for_each_article() -> Result<(), Box<dyn std::error::Error>> {
+    let db = isolated_firestore().await?;
     insert_history(&db, "article-a", "A-", &[3, 1, 2]).await?;
     insert_history(&db, "article-b", "B-", &[2, 1]).await?;
     let mut connection = empty_read_model().await?;
@@ -335,6 +360,31 @@ async fn rebuilds_the_latest_draft_for_each_article() -> Result<(), Box<dyn std:
     assert_eq!(
         rows[1],
         ("article-b".into(), "記事 B-2".into(), "本文 B-2".into(), 2)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn skips_other_events_when_rebuilding_all_drafts() -> Result<(), Box<dyn std::error::Error>> {
+    let db = isolated_firestore().await?;
+    insert_history(&db, "article-a", "A-", &[1, 3]).await?;
+    insert_other_event(&db, "article-a", 2).await?;
+    insert_history(&db, "article-b", "B-", &[1]).await?;
+    insert_other_event(&db, "article-b", 2).await?;
+    insert_other_event(&db, "article-c", 1).await?;
+    let mut connection = empty_read_model().await?;
+
+    rebuild_all_drafts(&db, &mut connection).await?;
+
+    let rows = read_drafts(&mut connection).await?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0],
+        ("article-a".into(), "記事 A-3".into(), "本文 A-3".into(), 3)
+    );
+    assert_eq!(
+        rows[1],
+        ("article-b".into(), "記事 B-1".into(), "本文 B-1".into(), 1)
     );
     Ok(())
 }
@@ -395,6 +445,47 @@ async fn failed_rebuild_rolls_back_sequence_two() -> Result<(), Box<dyn std::err
 
     let rows = read_drafts(&mut connection).await?;
     assert_eq!(rows, [(article_id, "記事 1".into(), "本文 1".into(), 1)]);
+    Ok(())
+}
+
+async fn insert_other_event(
+    db: &FirestoreDb,
+    article_id: &str,
+    sequence: i64,
+) -> firestore::FirestoreResult<()> {
+    #[derive(Serialize, Deserialize)]
+    struct OtherEvent {
+        r#type: String,
+        sequence: i64,
+    }
+
+    db.fluent()
+        .insert()
+        .into("events")
+        .document_id(sequence.to_string())
+        .parent(db.parent_path("articles", article_id)?)
+        .object(&OtherEvent {
+            r#type: "OtherEvent".into(),
+            sequence,
+        })
+        .execute::<OtherEvent>()
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn skips_other_events_in_draft_history() -> Result<(), Box<dyn std::error::Error>> {
+    let (db, article_id) = seed_history(&[3, 1]).await?;
+    insert_other_event(&db, &article_id, 2).await?;
+
+    let history = load_history(&db, &article_id).await?;
+    assert_eq!(history.len(), 2);
+    for (event, sequence) in history.iter().zip([1, 3]) {
+        assert_eq!(event.article_id, article_id);
+        assert_eq!(event.sequence, sequence);
+        assert_eq!(event.title, format!("記事 {sequence}"));
+        assert_eq!(event.body, format!("本文 {sequence}"));
+    }
     Ok(())
 }
 

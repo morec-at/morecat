@@ -10,20 +10,24 @@ enum ArticleEvent {
         body: String,
         sequence: i64,
     },
+    #[serde(other)]
+    Other,
 }
 
 impl ArticleEvent {
-    fn into_draft(self, article_id: &str) -> DraftSaved {
-        let Self::DraftSaved {
-            title,
-            body,
-            sequence,
-        } = self;
-        DraftSaved {
-            article_id: article_id.to_owned(),
-            title,
-            body,
-            sequence,
+    fn into_draft(self, article_id: &str) -> Option<DraftSaved> {
+        match self {
+            Self::DraftSaved {
+                title,
+                body,
+                sequence,
+            } => Some(DraftSaved {
+                article_id: article_id.to_owned(),
+                title,
+                body,
+                sequence,
+            }),
+            Self::Other => None,
         }
     }
 }
@@ -48,7 +52,9 @@ pub(crate) async fn load_all_histories(db: &FirestoreDb) -> FirestoreResult<Vec<
             (parts.next(), parts.next(), parts.next(), parts.next())
         {
             let event = FirestoreDb::deserialize_doc_to::<ArticleEvent>(&document)?;
-            events.push(event.into_draft(article_id));
+            if let Some(draft) = event.into_draft(article_id) {
+                events.push(draft);
+            }
         }
     }
     events.sort_unstable_by(|a, b| (&a.article_id, a.sequence).cmp(&(&b.article_id, b.sequence)));
@@ -67,7 +73,7 @@ pub async fn load_history(db: &FirestoreDb, article_id: &str) -> FirestoreResult
         .await?;
     Ok(events
         .into_iter()
-        .map(|event| event.into_draft(article_id))
+        .filter_map(|event| event.into_draft(article_id))
         .collect())
 }
 
@@ -85,5 +91,5 @@ pub async fn load_draft(
         .one(sequence.to_string())
         .await?;
 
-    Ok(event.map(|event| event.into_draft(article_id)))
+    Ok(event.and_then(|event| event.into_draft(article_id)))
 }
