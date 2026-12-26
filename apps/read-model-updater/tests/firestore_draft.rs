@@ -3,7 +3,7 @@ mod common;
 use axum::body::Body;
 use axum::http::StatusCode;
 use firestore::FirestoreDb;
-use morecat_read_model_updater::eventarc::{load_notification_history, project_notification};
+use morecat_read_model_updater::eventarc::{ArticleEventPath, project_notification};
 use morecat_read_model_updater::firestore_events::{load_draft, load_history};
 use morecat_read_model_updater::http::router;
 use morecat_read_model_updater::rebuild::{rebuild_all_drafts, rebuild_draft};
@@ -299,7 +299,8 @@ async fn projects_latest_draft_on_notification() -> Result<(), Box<dyn std::erro
     insert_history(&db, "article-b", "B-", &[1]).await?;
     let mut connection = empty_read_model().await?;
 
-    project_notification(&db, &mut connection, "articles/article-a/events/2").await?;
+    let path = ArticleEventPath::parse("articles/article-a/events/2").unwrap();
+    project_notification(&db, &mut connection, &path).await?;
 
     let rows = read_drafts(&mut connection).await?;
     assert_eq!(rows.len(), 1);
@@ -325,7 +326,8 @@ async fn assert_notifications_match_rebuild(
 
     for sequence in sequences {
         let document = format!("articles/article-a/events/{sequence}");
-        project_notification(&db, &mut projected, &document).await?;
+        let path = ArticleEventPath::parse(&document).unwrap();
+        project_notification(&db, &mut projected, &path).await?;
     }
     rebuild_draft(&db, &mut rebuilt, "article-a").await?;
 
@@ -359,9 +361,9 @@ async fn loads_only_the_notified_article_history() -> Result<(), Box<dyn std::er
     insert_history(&db, "article-a", "A-", &[3, 1, 2]).await?;
     insert_history(&db, "article-b", "B-", &[1]).await?;
 
-    let history = load_notification_history(&db, "articles/article-a/events/3")
-        .await?
-        .expect("valid event document path");
+    let path =
+        ArticleEventPath::parse("articles/article-a/events/3").expect("valid event document path");
+    let history = load_history(&db, path.article_id()).await?;
 
     assert_eq!(history.len(), 3);
     for (event, sequence) in history.iter().zip(1..=3) {
@@ -383,9 +385,9 @@ async fn loads_events_newer_than_the_notification() -> Result<(), Box<dyn std::e
     let db = FirestoreDb::new(format!("demo-late-{nonce}")).await?;
     insert_history(&db, "article-a", "A-", &[3, 1, 2]).await?;
 
-    let history = load_notification_history(&db, "articles/article-a/events/2")
-        .await?
-        .expect("valid event document path");
+    let path =
+        ArticleEventPath::parse("articles/article-a/events/2").expect("valid event document path");
+    let history = load_history(&db, path.article_id()).await?;
 
     let sequences: Vec<_> = history.iter().map(|event| event.sequence).collect();
     assert_eq!(sequences, [1, 2, 3]);

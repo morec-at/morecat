@@ -1,4 +1,4 @@
-use crate::eventarc::{ProjectionError, extract_article_id, project_notification};
+use crate::eventarc::{ArticleEventPath, ProjectionError, project_notification};
 use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -91,9 +91,9 @@ async fn handle_event(State(state): State<AppState>, headers: HeaderMap) -> Stat
     let Some(document) = non_blank_header(&headers, "ce-document") else {
         return StatusCode::BAD_REQUEST;
     };
-    let (Some(event_id), Some(article_id)) = (
+    let (Some(event_id), Some(path)) = (
         non_blank_header(&headers, "ce-id"),
-        extract_article_id(document),
+        ArticleEventPath::parse(document),
     ) else {
         return StatusCode::BAD_REQUEST;
     };
@@ -105,6 +105,7 @@ async fn handle_event(State(state): State<AppState>, headers: HeaderMap) -> Stat
         return StatusCode::BAD_REQUEST;
     }
 
+    let article_id = path.article_id();
     let mut connection = match state.pool.acquire().await {
         Ok(connection) => connection,
         Err(error) => {
@@ -119,7 +120,7 @@ async fn handle_event(State(state): State<AppState>, headers: HeaderMap) -> Stat
             return StatusCode::INTERNAL_SERVER_ERROR;
         }
     };
-    match project_notification(&state.db, &mut connection, document).await {
+    match project_notification(&state.db, &mut connection, &path).await {
         Ok(()) => StatusCode::NO_CONTENT,
         Err(error) => {
             let (operation, error_kind) = match &error {
