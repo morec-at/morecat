@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   api:
     name: API checks
@@ -17,8 +21,27 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v32.1.0
-      - name: Check Scala formatting and run tests
-        run: nix develop path:. --command bash -c 'cd apps/api && sbt ";scalafmtCheckAll;test"'
+      - uses: nix-community/cache-nix-action@v7.0.2
+        with:
+          primary-key: &nix-cache-key nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Check Scala formatting and run tests with Firestore
+        run: nix develop path:. --command bash .github/scripts/check-backend.sh api
+
+  rmu:
+    name: RMU checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32.1.0
+      - uses: nix-community/cache-nix-action@v7.0.2
+        with:
+          primary-key: *nix-cache-key
+          save: false
+      - name: Check Rust formatting, lint, build and test with Firestore and PostgreSQL
+        run: nix develop path:. --command bash .github/scripts/check-backend.sh rmu
 
   reader:
     name: Reader build
@@ -28,5 +51,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v32.1.0
+      - uses: nix-community/cache-nix-action@v7.0.2
+        with:
+          primary-key: *nix-cache-key
+          save: false
       - name: Install dependencies and build
         run: nix develop path:. --command bash -c 'cd apps/reader && pnpm install --frozen-lockfile && pnpm run build'
