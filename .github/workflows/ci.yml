@@ -55,5 +55,7 @@ jobs:
         with:
           primary-key: *nix-cache-key
           save: false
+      - name: Check reader dependency build policy
+        run: nix develop path:. --command bash -c 'actionlint .github/workflows/ci.yml && python3 -B .github/scripts/test_reader_build_policy.py && python3 -B .github/scripts/check_reader_build_policy.py'
       - name: Install dependencies and build
         run: nix develop path:. --command bash -c 'cd apps/reader && pnpm install --frozen-lockfile && pnpm run build'

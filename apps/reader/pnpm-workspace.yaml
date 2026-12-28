@@ -11,6 +11,8 @@ minimumReleaseAgeExclude:
   - workerd@1.20261127.1
   - wrangler@4.169.0
 
+strictDepBuilds: true
+
 allowBuilds:
   esbuild@0.28.2: true
   workerd@1.20261201.1: true
