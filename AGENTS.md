@@ -7,6 +7,12 @@
 * `apps/reader/` で、通常のローカル開発には `pnpm run dev`、Cloudflare Workers のランタイムでの確認には `pnpm run dev:workers` を使う。
 * 公開サイトの変更は `apps/reader/` で `pnpm run build` を実行して検証する。環境の詳細は [README.md](README.md) を参照する。
 
+## 読者サイトの依存関係のセキュリティ
+
+* `apps/reader/pnpm-workspace.yaml` の `strictDepBuilds: true` を維持し、依存パッケージのビルド許可は `allowBuilds` の完全一致の `package@version` 指定で管理する。パッケージ名のみ、バージョン範囲、ワイルドカード、全パッケージの一括許可は使わない。
+* 依存関係を更新するときは、新たに実行するライフサイクルスクリプトの内容と配布元を確認し、レビューを経て対象バージョンのみを許可する。CI の失敗を回避するためだけに未確認のバージョンを自動承認しない。`pnpm-lock.yaml` の `packages` に存在しなくなった許可設定は同じ PR で削除する。
+* 依存関係の変更時はリポジトリのルートで `nix develop path:. --command python3 -B .github/scripts/check_reader_build_policy.py` を実行する。検証スクリプトの変更時は `nix develop path:. --command python3 -B .github/scripts/test_reader_build_policy.py` も実行する。
+
 ## バックエンドの開発
 
 * 執筆 API（`apps/api/`）の変更は、リポジトリのルートで `nix develop path:. --command bash .github/scripts/check-backend.sh api` を実行して検証する。

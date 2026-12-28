@@ -31,6 +31,8 @@
               pkgs.openssl
               pkgs.nodejs_24
               pkgs.pnpm
+              (pkgs.python3.withPackages (ps: [ ps.pyyaml ]))
+              pkgs.actionlint
               pkgs.jdk25
               firestoreEmulator
               pkgs.postgresql_17
