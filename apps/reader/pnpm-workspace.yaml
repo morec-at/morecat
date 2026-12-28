@@ -15,7 +15,7 @@ strictDepBuilds: true
 
 allowBuilds:
   esbuild@0.28.2: true
-  workerd@1.20261201.1: true
+  workerd@1.20261210.1: true
   workerd@1.20261216.1: true
 
 overrides:
