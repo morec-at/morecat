@@ -24,6 +24,28 @@ class BuildPolicyTest(unittest.TestCase):
     def test_current_exact_versions_pass(self):
         self.assertEqual(check_policy(self.config, self.lock), [])
 
+    def test_peer_qualified_snapshots_use_unqualified_package_identity(self):
+        # Lockfile v9 stores peer context in snapshots, not packages.
+        config = load_yaml("""
+strictDepBuilds: true
+allowBuilds:
+  sharp@0.35.5: true
+""")
+        lock = load_yaml("""
+lockfileVersion: '9.0'
+packages:
+  sharp@0.35.5:
+    peerDependencies:
+      '@types/node': '*'
+  '@types/node@26.6.11': {}
+snapshots:
+  sharp@0.35.5(@types/node@26.6.11):
+    dependencies:
+      '@types/node': 26.6.11
+  '@types/node@26.6.11': {}
+""")
+        self.assertEqual(check_policy(config, lock), [])
+
     def test_stale_approval_fails(self):
         self.config["allowBuilds"]["workerd@1.20261123.1"] = True
         self.assertTrue(any("1.20261123.1" in error for error in check_policy(self.config, self.lock)))
