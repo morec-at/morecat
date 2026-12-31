@@ -13,7 +13,7 @@ lazy val api = project
       "-Wnonunit-statement",
       "-Werror"
     ),
-    libraryDependencies += "dev.zio" %% "zio-http" % "3.12.0",
+    libraryDependencies += "dev.zio" %% "zio-http" % "3.12.1",
     libraryDependencies += "dev.zio" %% "zio-json" % "1.1.3",
     libraryDependencies += "com.auth0" % "java-jwt" % "4.6.2",
     libraryDependencies += "com.auth0" % "jwks-rsa" % "0.24.3",
